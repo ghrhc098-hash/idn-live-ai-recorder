@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10131d">
+<title>IDN LIVE AI RECORDER</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e16;--panel:#151a28;--line:#2b3245;--muted:#aab2c5;--accent:#8b7cff;--green:#43d49a;--red:#ff596b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#20213b,var(--bg) 50%);font:15px system-ui;color:#f5f6fb;min-height:100vh}
+main{max-width:760px;margin:auto;padding:26px 16px 50px}.brand{display:flex;gap:12px;align-items:center;margin-bottom:24px}
+.logo{width:48px;height:48px;border-radius:15px;background:linear-gradient(135deg,#8b7cff,#ed5b91);display:grid;place-items:center;font-size:23px;font-weight:900}
+h1{font-size:22px;margin:0}.sub{color:var(--muted);font-size:13px;margin-top:3px}
+.panel{background:#151a28eF;border:1px solid var(--line);border-radius:18px;padding:17px;margin:14px 0;box-shadow:0 12px 35px #0003}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}.eyebrow{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+.status{font-size:12px;border-radius:99px;padding:6px 10px;background:#343044;color:#d6d0ff}
+.status.ok{background:#123a31;color:#83f2c5}.status.err{background:#44242d;color:#ffabb5}
+.members{display:grid;gap:10px;margin-top:14px}.member{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:13px;padding:13px}
+.name{font-weight:700}.state{font-size:12px;color:var(--muted)}.live{color:var(--red);font-weight:800}
+button{border:0;border-radius:12px;background:var(--accent);color:white;font-weight:700;padding:12px 15px;font-size:14px}
+button.secondary{background:#292f42;border:1px solid var(--line)}button:disabled{opacity:.5}
+.actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:14px}.small{font-size:12px;color:var(--muted);line-height:1.6}
+#message{white-space:pre-wrap;color:#ffd1d6;font-size:13px;margin-top:10px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#8790a6;margin-right:7px}.dot.green{background:var(--green)}
+</style></head>
+<body><main>
+<header class="brand"><div class="logo">AI</div><div><h1>IDN LIVE AI RECORDER</h1><div class="sub">Pemantau LIVE JKT48 • versi integrasi awal</div></div></header>
+<section class="panel">
+ <div class="top"><div><div class="eyebrow">Status pemantauan</div><div id="mainStatus" style="font-size:19px;font-weight:800;margin-top:4px">Belum terhubung</div></div><span id="pill" class="status">MENUNGGU API KEY</span></div>
+ <div class="actions"><button id="start">Mulai pantau</button><button id="stop" class="secondary" disabled>Hentikan</button><button id="notify" class="secondary">Aktifkan notifikasi</button></div>
+ <div id="message"></div>
+ <p class="small">Pemeriksaan dilakukan setiap 60 detik selama halaman ini terbuka. Notifikasi browser memerlukan izin dan Chrome tetap membuka website.</p>
+</section>
+<section class="panel"><div class="top"><div><div class="eyebrow">Member pilihan</div><strong>Target pemantauan IDN Live</strong></div><span id="count" class="status">0 LIVE</span></div><div class="members" id="members"></div></section>
+<section class="panel"><div class="eyebrow">Aktivitas terakhir</div><div id="last" class="small">Belum ada pemeriksaan.</div></section>
+<p class="small">Data status berasal dari JKT48Connect, layanan pihak ketiga komunitas dan bukan API resmi IDN. Website ini hanya memantau status LIVE; tidak merekam atau mengunduh siaran.</p>
+</main>
+<script>
+const targets=["Nala","Erine","Delynn","Aralie"];
+const norm=s=>(s||"").toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g,"");
+let timer=null, firstCheck=true, previous=new Set();
+const $=id=>document.getElementById(id);
+function render(liveSet){
+  $("members").innerHTML=targets.map(name=>{
+    const on=liveSet.has(norm(name));
+    return `<div class="member"><div><div class="name">${name} JKT48</div><div class="state">${on?"Sedang LIVE":"Tidak terdeteksi LIVE"}</div></div><div class="${on?"live":"state"}">${on?"● LIVE":"OFFLINE"}</div></div>`;
+  }).join("");
+  $("count").textContent=liveSet.size+" LIVE";
+}
+async function check(){
+  try{
+    const r=await fetch("/api/live",{cache:"no-store"});
+    const data=await r.json();
+    if(!r.ok||!data.ok){
+      $("pill").className="status err";$("pill").textContent="BELUM TERHUBUNG";
+      $("mainStatus").textContent="Menunggu konfigurasi API";
+      $("message").textContent=data.message==="API_KEY_BELUM_DIATUR"?"API key belum dipasang. Atur JKT48_API_KEY di file .env pada server.":(data.message||"Terjadi kesalahan API.");
+      $("last").textContent="Pemeriksaan gagal • "+new Date().toLocaleString("id-ID");
+      return;
+    }
+    const found=new Set((data.live||[]).filter(x=>norm(x.type)==="idn"||!x.type).map(x=>norm(x.name)));
+    const liveTargets=new Set(targets.filter(t=>[...found].some(n=>n===norm(t)||n.includes(norm(t)))).map(norm));
+    render(liveTargets);
+    $("pill").className="status ok";$("pill").textContent="API TERHUBUNG";
+    $("mainStatus").textContent=liveTargets.size?`${liveTargets.size} member sedang LIVE`:"Tidak ada target yang LIVE";
+    $("message").textContent="";
+    $("last").textContent="Berhasil diperiksa • "+new Date().toLocaleString("id-ID");
+    if(!firstCheck){
+      for(const t of liveTargets) if(!previous.has(t)&&Notification.permission==="granted") new Notification("JKT48 mulai LIVE!",{body:t[0].toUpperCase()+t.slice(1)+" sedang LIVE di IDN."});
+    }
+    previous=liveTargets;firstCheck=false;
+  }catch(e){$("pill").className="status err";$("pill").textContent="GAGAL";$("message").textContent="Koneksi gagal: "+e.message;}
+}
+$("start").onclick=()=>{if(timer)return;firstCheck=true;check();timer=setInterval(check,60000);$("start").disabled=true;$("stop").disabled=false;};
+$("stop").onclick=()=>{clearInterval(timer);timer=null;$("start").disabled=false;$("stop").disabled=true;$("mainStatus").textContent="Pemantauan dihentikan";};
+$("notify").onclick=async()=>{if(!("Notification"in window)){alert("Browser ini tidak mendukung notifikasi.");return;}const p=await Notification.requestPermission();$("notify").textContent=p==="granted"?"Notifikasi aktif":"Izin notifikasi belum diberikan";};
+render(new Set());
+</script></body></html>
